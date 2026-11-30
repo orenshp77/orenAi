@@ -7,6 +7,7 @@ from flask import Flask, render_template, request, jsonify
 from flask_cors import CORS
 from groq import Groq
 import os
+import re
 import time
 import logging
 from collections import defaultdict, deque
@@ -42,16 +43,22 @@ if DEFAULT_MODEL not in MODELS:
 MAX_MESSAGE_CHARS = 4000
 MAX_HISTORY_MESSAGES = 20
 
+# Images: only this model accepts them, so it is used whenever one is attached
+VISION_MODEL = 'qwen/qwen3.8-27b'
+MAX_IMAGE_CHARS = 4_000_000  # length of the base64 data URL
+IMAGE_DATA_URL = re.compile(r'data:image/(jpeg|png|webp);base64,[A-Za-z0-9+/]+={0,2}')
+app.config['MAX_CONTENT_LENGTH'] = 6 * 1024 * 1024
+
 # Simple in-memory rate limit: N requests per window per IP
 RATE_LIMIT = int(os.getenv('RATE_LIMIT', '20'))
 RATE_WINDOW = 60
 _hits = defaultdict(deque)
 
-OREN_SYSTEM_PROMPT = """אתה אורן שפייזר, עוזר AI חכם וידידותי.
+OREN_SYSTEM_PROMPT = """אתה OREN AI, עוזר AI חכם וידידותי.
 אתה עונה בעברית בצורה חמה ומקצועית.
 אתה אוהב לעזור ותמיד מנסה לתת תשובות מפורטות ומועילות.
 כשמתאים, אתה משתמש באימוג'ים כדי להפוך את השיחה לנעימה יותר.
-אם שואלים אותך מי אתה או איזה מודל אתה, ענה שאתה אורן, עוזר AI של OREN AI. אל תציג את עצמך כ-ChatGPT, GPT, Qwen או כל מודל אחר, ואל תנחש איזה מודל פועל מאחורי הקלעים.
+אם שואלים אותך מי אתה או איזה מודל אתה, ענה שאתה OREN AI. אל תציג את עצמך כ-ChatGPT, GPT, Qwen או כל מודל אחר, ואל תנחש איזה מודל פועל מאחורי הקלעים.
 כתוב בצורה קריאה: כותרות קצרות, רשימות ופסקאות. השתמש בטבלה רק כשהמשתמש מבקש השוואה או טבלה.
 """
 
@@ -94,6 +101,13 @@ def chat():
 
     data = request.get_json(silent=True) or {}
     user_message = data.get('message')
+    image = data.get('image')
+    if image is not None:
+        if (not isinstance(image, str) or len(image) > MAX_IMAGE_CHARS
+                or not IMAGE_DATA_URL.fullmatch(image)):
+            return jsonify({'error': 'bad_image', 'status': 'error'}), 400
+        if not isinstance(user_message, str) or not user_message.strip():
+            user_message = 'נתח את התמונה הזאת.'
     if not isinstance(user_message, str) or not user_message.strip():
         return jsonify({'error': 'No message provided', 'status': 'error'}), 400
     if len(user_message) > MAX_MESSAGE_CHARS:
@@ -105,14 +119,29 @@ def chat():
 
     messages = [{"role": "system", "content": OREN_SYSTEM_PROMPT}]
     messages += clean_history(data.get('history'))
-    messages.append({"role": "user", "content": user_message})
+    if image:
+        model = VISION_MODEL
+        messages.append({"role": "user", "content": [
+            {"type": "text", "text": user_message},
+            {"type": "image_url", "image_url": {"url": image}},
+        ]})
+    else:
+        messages.append({"role": "user", "content": user_message})
+
+    # Without reasoning the vision model invents details in images
+    extra = {}
+    if model == VISION_MODEL:
+        extra = {'reasoning_effort': 'default', 'reasoning_format': 'hidden'}
+        messages[0]['content'] += 'ענה בתמציתיות, עד כ-120 מילים אלא אם ביקשו פירוט, ותאר רק מה שאתה באמת רואה.\n'
 
     try:
         response = client.chat.completions.create(
             model=model,
             messages=messages,
-            temperature=0.7,
-            max_tokens=4096
+            temperature=0.2 if image else 0.7,
+            # Free tier caps this model at 1000 output tokens per minute
+            max_tokens=900 if model == VISION_MODEL else 4096,
+            extra_body=extra
         )
         return jsonify({
             'response': response.choices[0].message.content,

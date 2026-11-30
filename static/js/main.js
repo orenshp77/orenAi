@@ -134,9 +134,87 @@ function autoResize() {
     }
 }
 
+// ---- Image attachment ----
+let pendingImage = null; // data URL waiting to be sent
+const attachBtn = document.getElementById('attachBtn');
+const imageInput = document.getElementById('imageInput');
+const imagePreview = document.getElementById('imagePreview');
+const previewImg = document.getElementById('previewImg');
+const removeImageBtn = document.getElementById('removeImageBtn');
+
+// Downscale to max 1600px and re-encode as JPEG so uploads stay small
+function loadImageFile(file) {
+    const url = URL.createObjectURL(file);
+    const img = new Image();
+    img.onload = () => {
+        const scale = Math.min(1, 1600 / Math.max(img.width, img.height));
+        const canvas = document.createElement('canvas');
+        canvas.width = Math.max(1, Math.round(img.width * scale));
+        canvas.height = Math.max(1, Math.round(img.height * scale));
+        const ctx = canvas.getContext('2d');
+        ctx.fillStyle = '#fff'; // transparent areas would otherwise turn black
+        ctx.fillRect(0, 0, canvas.width, canvas.height);
+        ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
+        URL.revokeObjectURL(url);
+        setPendingImage(canvas.toDataURL('image/jpeg', 0.85));
+        announceToSR('תמונה צורפה');
+        userInput.focus();
+    };
+    img.onerror = () => {
+        URL.revokeObjectURL(url);
+        addMessage('לא הצלחתי לקרוא את התמונה. נסה קובץ JPG או PNG.', false);
+    };
+    img.src = url;
+}
+
+function setPendingImage(dataUrl) {
+    pendingImage = dataUrl;
+    imagePreview.hidden = !dataUrl;
+    if (dataUrl) {
+        previewImg.src = dataUrl;
+    } else {
+        previewImg.removeAttribute('src');
+    }
+    updateSendButton();
+}
+
+function firstImage(fileList) {
+    return Array.from(fileList || []).find(f => f.type.startsWith('image/'));
+}
+
+function initImageInput() {
+    attachBtn.addEventListener('click', () => imageInput.click());
+    imageInput.addEventListener('change', () => {
+        const file = firstImage(imageInput.files);
+        if (file) loadImageFile(file);
+        imageInput.value = '';
+    });
+    removeImageBtn.addEventListener('click', () => setPendingImage(null));
+
+    // Ctrl+V anywhere on the page
+    document.addEventListener('paste', (e) => {
+        const file = firstImage(e.clipboardData && e.clipboardData.files);
+        if (file) {
+            e.preventDefault();
+            loadImageFile(file);
+        }
+    });
+
+    // Drag & drop
+    document.addEventListener('dragover', (e) => {
+        if (e.dataTransfer.types.includes('Files')) e.preventDefault();
+    });
+    document.addEventListener('drop', (e) => {
+        if (!e.dataTransfer.types.includes('Files')) return;
+        e.preventDefault();
+        const file = firstImage(e.dataTransfer.files);
+        if (file) loadImageFile(file);
+    });
+}
+
 // Update send button state
 function updateSendButton() {
-    const isDisabled = userInput.value.trim() === '' || isProcessing;
+    const isDisabled = (userInput.value.trim() === '' && !pendingImage) || isProcessing;
     sendBtn.disabled = isDisabled;
     sendBtn.setAttribute('aria-disabled', isDisabled ? 'true' : 'false');
 }
@@ -346,17 +424,28 @@ function scrollToMessageTop(messageElement) {
 // Send message - using non-streaming endpoint for reliability
 async function sendMessage() {
     const message = userInput.value.trim();
+    const image = pendingImage;
 
-    if (!message || isProcessing) return;
+    if ((!message && !image) || isProcessing) return;
 
     // Hide welcome and add user message
     hideWelcome();
-    addMessage(message, true);
+    const userMessage = addMessage(message, true);
+    if (image) {
+        const content = userMessage.querySelector('.message-content');
+        if (!message) content.innerHTML = '';
+        const img = document.createElement('img');
+        img.src = image;
+        img.alt = 'תמונה שצורפה';
+        img.className = 'message-image';
+        img.onload = scrollToBottom;
+        content.prepend(img);
+    }
 
     // Clear input
     userInput.value = '';
+    setPendingImage(null);
     autoResize();
-    updateSendButton();
 
     // Show typing indicator
     isProcessing = true;
@@ -372,6 +461,7 @@ async function sendMessage() {
             },
             body: JSON.stringify({
                 message: message,
+                image: image || undefined,
                 history: history,
                 model: modelSelect ? modelSelect.value : undefined
             })
@@ -383,7 +473,8 @@ async function sendMessage() {
         removeTypingIndicator();
 
         if (data.status === 'success' && data.response) {
-            history.push({ role: 'user', content: message });
+            // Images are not re-sent; the assistant's answer keeps the context
+            history.push({ role: 'user', content: image ? `[צורפה תמונה] ${message}`.trim() : message });
             history.push({ role: 'assistant', content: data.response });
             history = history.slice(-20);
             addMessage(data.response, false);
@@ -393,6 +484,7 @@ async function sendMessage() {
             const msgs = {
                 rate_limited: 'שלחת יותר מדי הודעות. חכה רגע ונסה שוב.',
                 message_too_long: 'ההודעה ארוכה מדי. נסה לקצר אותה.',
+                bad_image: 'לא הצלחתי לקבל את התמונה. נסה תמונה אחרת.',
                 quota_exceeded: 'המכסה הנוכחית הסתיימה. נסה שוב מאוחר יותר.'
             };
             addMessage(msgs[data.error] || 'אופס! משהו השתבש. נסה שוב בבקשה.', false);
@@ -431,7 +523,7 @@ async function newChat() {
             </div>
             <h2 class="welcome-title" id="welcomeTitle">
                 <span class="greeting-text">נעים מאוד!</span>
-                <span class="name-text">קוראים לי <span class="highlight">אורן שפייזר</span></span>
+                <span class="name-text">קוראים לי <span class="highlight"><bdi>OREN AI</bdi></span></span>
             </h2>
             <p class="welcome-subtitle">איך אוכל לעזור לך היום?</p>
         </div>
@@ -454,6 +546,7 @@ async function newChat() {
     }
 
     history = [];
+    setPendingImage(null);
 }
 
 // Event Listeners
@@ -466,6 +559,8 @@ document.addEventListener('DOMContentLoaded', () => {
 
     // Load saved theme preference
     loadThemePreference();
+
+    initImageInput();
 
     // Input events
     userInput.addEventListener('input', () => {
