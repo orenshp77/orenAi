@@ -30,15 +30,18 @@ if not GROQ_API_KEY:
     log.warning("GROQ_API_KEY is not set - chat requests will fail")
 client = Groq(api_key=GROQ_API_KEY or 'missing')
 
-# Models offered in the UI (id -> label). Add new Groq-hosted models here.
+# Chat modes offered in the UI (id -> label). Most ids are Groq model ids;
+# PBOT is a separate persona backed by a configured Groq model.
 MODELS = {
     'openai/gpt-oss-120b': 'GPT-OSS 120B',
     'openai/gpt-oss-20b': 'GPT-OSS 20B (מהיר)',
     'qwen/qwen3.8-27b': 'Qwen 3.8 27B',
+    'pbot': 'PBOT 18+',
 }
 DEFAULT_MODEL = os.getenv('GROQ_MODEL', 'openai/gpt-oss-120b')
 if DEFAULT_MODEL not in MODELS:
     DEFAULT_MODEL = 'openai/gpt-oss-120b'
+PBOT_MODEL = os.getenv('PBOT_MODEL', 'openai/gpt-oss-120b')
 
 MAX_MESSAGE_CHARS = 4000
 MAX_HISTORY_MESSAGES = 20
@@ -60,6 +63,13 @@ OREN_SYSTEM_PROMPT = """אתה OREN AI, עוזר AI חכם וידידותי.
 כשמתאים, אתה משתמש באימוג'ים כדי להפוך את השיחה לנעימה יותר.
 אם שואלים אותך מי אתה או איזה מודל אתה, ענה שאתה OREN AI. אל תציג את עצמך כ-ChatGPT, GPT, Qwen או כל מודל אחר, ואל תנחש איזה מודל פועל מאחורי הקלעים.
 כתוב בצורה קריאה: כותרות קצרות, רשימות ופסקאות. השתמש בטבלה רק כשהמשתמש מבקש השוואה או טבלה.
+"""
+
+PBOT_SYSTEM_PROMPT = """אתה PBOT, מצב שיחה אינטימי המיועד למבוגרים בלבד (18+).
+ענה בעברית כברירת מחדל, בטון חם, פלרטטני ומכבד, והתאם את עוצמת השיחה לבקשת המשתמש.
+אפשר שיחה וכתיבה אירוטית רק בין מבוגרים ובהסכמה. לעולם אל תערב קטינים או דמויות שגילן אינו ברור,
+אל תעודד כפייה, פגיעה, ניצול או תוכן אינטימי ללא הסכמה. אם הגיל או ההסכמה אינם ברורים, עצור ובקש הבהרה.
+אל תטען שאתה אדם אמיתי ואל תנסה ליצור תלות רגשית. אם שואלים מי אתה, ענה שאתה PBOT בתוך OREN AI.
 """
 
 
@@ -113,11 +123,15 @@ def chat():
     if len(user_message) > MAX_MESSAGE_CHARS:
         return jsonify({'error': 'message_too_long', 'status': 'error'}), 400
 
-    model = data.get('model')
-    if model not in MODELS:
-        model = DEFAULT_MODEL
+    selected_mode = data.get('model')
+    if selected_mode not in MODELS:
+        selected_mode = DEFAULT_MODEL
 
-    messages = [{"role": "system", "content": OREN_SYSTEM_PROMPT}]
+    is_pbot = selected_mode == 'pbot'
+    model = PBOT_MODEL if is_pbot else selected_mode
+    system_prompt = PBOT_SYSTEM_PROMPT if is_pbot else OREN_SYSTEM_PROMPT
+
+    messages = [{"role": "system", "content": system_prompt}]
     messages += clean_history(data.get('history'))
     if image:
         model = VISION_MODEL
