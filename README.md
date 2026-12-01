@@ -15,6 +15,7 @@
 - ⚡ תגובות בזמן אמת (Streaming)
 - 🔮 נופים מהעולם ברקע
 - 💬 ממשק צ'אט אינטואיטיבי
+- ✦ סטודיו Create AI Star לדמויות סינתטיות בגירות (בחיבור Xavira API)
 
 ---
 
@@ -50,7 +51,12 @@ copy .env.example .env
 3. ערוך את הקובץ והכנס את המפתח שלך:
 ```
 GROQ_API_KEY=your_api_key_here
+XAVIRA_API_KEY=your_xavira_api_key_here
+AI_STAR_ENABLED=0
+STAR_DAILY_LIMIT=5
 ```
+
+`XAVIRA_API_KEY` אופציונלי. בלי המפתח הצ'אט ממשיך לעבוד, והסטודיו מציג שהחיבור עדיין נדרש. את המפתח יש לשמור כ-Environment Variable ב-Render ולא בקוד. לאחר בדיקת החשבון יש לשנות את `AI_STAR_ENABLED` ל-`1`. ברירת המחדל מגבילה כל כתובת IP לחמש פעולות הדגמה ביום כדי למנוע בזבוז קרדיטים; למוצר בתשלום נדרשת מכסה קבועה במסד נתונים.
 
 ### 5. הפעלת השרת
 ```bash

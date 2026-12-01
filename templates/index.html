@@ -61,6 +61,10 @@
         <header class="header" role="banner">
             <div class="header-content">
                 <div class="header-actions">
+                    <button class="star-launch-btn" id="starLaunchBtn" type="button" aria-haspopup="dialog" aria-controls="starStudio">
+                        <span aria-hidden="true">✦</span>
+                        <bdi>AI STAR</bdi>
+                    </button>
                     <label for="modelSelect" class="sr-only">בחר מודל</label>
                     <select id="modelSelect" class="model-select" aria-label="בחר מודל">
                         {% for id, label in models.items() %}
@@ -148,6 +152,152 @@
                 </p>
             </div>
         </main>
+    </div>
+
+    <!-- AI Star Studio: synthetic adult characters only -->
+    <div class="star-overlay" id="starOverlay" hidden>
+        <section class="star-studio" id="starStudio" role="dialog" aria-modal="true" aria-labelledby="starTitle">
+            <header class="star-studio-header">
+                <div>
+                    <span class="star-eyebrow">OREN AI STUDIO</span>
+                    <h2 id="starTitle">צור כוכבת AI מקורית</h2>
+                    <p>דמות סינתטית עקבית לתמונות וסצנות חדשות</p>
+                </div>
+                <button class="star-close" id="starCloseBtn" type="button" aria-label="סגור">×</button>
+            </header>
+
+            <div class="star-setup-notice" id="starSetupNotice" role="status">
+                <span class="star-status-dot" aria-hidden="true"></span>
+                <span id="starSetupText">בודק חיבור למנוע התמונות…</span>
+            </div>
+
+            <div class="star-layout">
+                <form class="star-form" id="starCharacterForm">
+                    <div class="star-section-heading">
+                        <span>1</span>
+                        <div><strong>עיצוב הדמות</strong><small>הדמות נוצרת מאפס ואינה אדם אמיתי</small></div>
+                    </div>
+
+                    <label class="star-field star-field-wide">
+                        <span>שם הדמות</span>
+                        <input id="starName" name="name" maxlength="40" value="Luna" required>
+                    </label>
+
+                    <label class="star-field">
+                        <span>סגנון</span>
+                        <select id="starModel" name="model_id">
+                            <option value="realistic-sharp-v1">מציאותי ומהיר</option>
+                            <option value="realistic-v2">מציאותי באיכות גבוהה</option>
+                            <option value="anime-v2">אנימה</option>
+                            <option value="anime-pure-v1">אנימה קלאסית</option>
+                        </select>
+                    </label>
+
+                    <label class="star-field">
+                        <span>גיל</span>
+                        <select id="starAge" name="ageRange">
+                            <option value="23-29">23–29</option>
+                            <option value="30-39">30–39</option>
+                            <option value="40-plus">40+</option>
+                        </select>
+                    </label>
+
+                    <label class="star-field">
+                        <span>מראה</span>
+                        <select id="starEthnicity" name="ethnicity">
+                            <option value="hispanic">לטיני</option>
+                            <option value="white">אירופי</option>
+                            <option value="black">אפריקאי</option>
+                            <option value="east-asian">מזרח אסייתי</option>
+                            <option value="indian">הודי</option>
+                            <option value="south-east-asian">דרום-מזרח אסייתי</option>
+                            <option value="middle-eastern">מזרח תיכוני</option>
+                        </select>
+                    </label>
+
+                    <label class="star-field">
+                        <span>מבנה גוף</span>
+                        <select id="starBuild" name="build">
+                            <option value="curvy">קימורים</option>
+                            <option value="athletic">אתלטי</option>
+                            <option value="slim">רזה</option>
+                            <option value="voluptuous">מלא</option>
+                        </select>
+                    </label>
+
+                    <label class="star-field">
+                        <span>אורך שיער</span>
+                        <select id="starHairLength" name="hairLength">
+                            <option value="long">ארוך</option>
+                            <option value="medium">בינוני</option>
+                            <option value="short">קצר</option>
+                        </select>
+                    </label>
+
+                    <label class="star-field">
+                        <span>צבע שיער</span>
+                        <select id="starHairColor" name="hairColor">
+                            <option value="black">שחור</option>
+                            <option value="brown">חום</option>
+                            <option value="blonde">בלונד</option>
+                            <option value="red">אדום</option>
+                            <option value="grey">אפור</option>
+                        </select>
+                    </label>
+
+                    <label class="star-field">
+                        <span>מידת חזה</span>
+                        <select id="starBreastSize" name="breastSize">
+                            <option value="medium">בינוני</option>
+                            <option value="small">קטן</option>
+                            <option value="large">גדול</option>
+                        </select>
+                    </label>
+
+                    <label class="star-consent star-field-wide">
+                        <input type="checkbox" id="starConsent" required>
+                        <span>אני מאשר/ת שהמערכת מיועדת רק לדמויות סינתטיות בגירות, ולא ליצירת עירום של אדם אמיתי.</span>
+                    </label>
+
+                    <button class="star-primary-btn star-field-wide" id="createStarBtn" type="submit">
+                        צור את הדמות
+                    </button>
+                </form>
+
+                <div class="star-result" id="starResult">
+                    <div class="star-empty" id="starEmpty">
+                        <div class="star-empty-orb" aria-hidden="true">✦</div>
+                        <h3>הכוכבת שלך תופיע כאן</h3>
+                        <p>בחר מאפיינים וצור דמות ראשונה. לאחר מכן תוכל לייצר לה סצנות חדשות.</p>
+                    </div>
+
+                    <div class="star-created" id="starCreated" hidden>
+                        <div class="star-image-wrap">
+                            <img id="starImage" alt="הדמות הסינתטית שנוצרה">
+                            <span class="star-synthetic-label">AI GENERATED</span>
+                        </div>
+                        <div class="star-generation-form">
+                            <div class="star-section-heading">
+                                <span>2</span>
+                                <div><strong>צור סצנה חדשה</strong><small>כתוב באנגלית לקבלת תוצאה מדויקת יותר</small></div>
+                            </div>
+                            <div class="star-chips" id="starChips">
+                                <button type="button" data-prompt="elegant rooftop portrait at sunset, cinematic lighting">גג בשקיעה</button>
+                                <button type="button" data-prompt="luxury hotel suite, elegant silk evening dress, soft warm light">מלון יוקרתי</button>
+                                <button type="button" data-prompt="fashion editorial studio portrait, confident pose, dramatic lighting">צילום אופנה</button>
+                                <button type="button" data-prompt="tropical beach at golden hour, tasteful resort outfit, full body portrait">חוף טרופי</button>
+                            </div>
+                            <label class="star-prompt-label" for="starPrompt">תיאור הסצנה</label>
+                            <textarea id="starPrompt" maxlength="2000" rows="4" placeholder="Describe the scene, outfit, pose and lighting..."></textarea>
+                            <button class="star-primary-btn" id="generateStarBtn" type="button">צור תמונה חדשה</button>
+                        </div>
+                    </div>
+                </div>
+            </div>
+
+            <p class="star-legal-note">18+ בלבד · אין להעלות או לחקות אדם אמיתי · תוכן בלתי חוקי אסור</p>
+            <div class="star-toast" id="starToast" role="alert" hidden></div>
+        </section>
     </div>
 
     <!-- Loading Overlay -->

@@ -549,6 +549,221 @@ async function newChat() {
     setPendingImage(null);
 }
 
+// ---- AI Star Studio ----
+const starLaunchBtn = document.getElementById('starLaunchBtn');
+const starOverlay = document.getElementById('starOverlay');
+const starCloseBtn = document.getElementById('starCloseBtn');
+const starCharacterForm = document.getElementById('starCharacterForm');
+const starSetupNotice = document.getElementById('starSetupNotice');
+const starSetupText = document.getElementById('starSetupText');
+const createStarBtn = document.getElementById('createStarBtn');
+const generateStarBtn = document.getElementById('generateStarBtn');
+const starEmpty = document.getElementById('starEmpty');
+const starCreated = document.getElementById('starCreated');
+const starImage = document.getElementById('starImage');
+const starPrompt = document.getElementById('starPrompt');
+const starToast = document.getElementById('starToast');
+let starProviderConfigured = false;
+let starActiveCharacter = null;
+let starToastTimer = null;
+
+function showStarToast(message, success = false) {
+    clearTimeout(starToastTimer);
+    starToast.textContent = message;
+    starToast.classList.toggle('success', success);
+    starToast.hidden = false;
+    starToastTimer = setTimeout(() => { starToast.hidden = true; }, 5000);
+}
+
+function starErrorMessage(code) {
+    const messages = {
+        provider_not_configured: 'מנוע התמונות עדיין לא חובר. יש להגדיר XAVIRA_API_KEY ב-Render.',
+        provider_quota: 'אין מספיק קרדיטים אצל ספק התמונות או שהמכסה הסתיימה.',
+        provider_unavailable: 'מנוע התמונות אינו זמין כרגע. נסה שוב בעוד רגע.',
+        provider_error: 'הספק לא הצליח לבצע את הפעולה. בדוק את החשבון והמפתח.',
+        confirmation_required: 'צריך לאשר שמדובר בדמות סינתטית בגירה.',
+        prohibited_content: 'הבקשה כוללת תוכן שאסור במערכת.',
+        daily_demo_limit: 'הגעת למכסת ההדגמה היומית. המכסה מתחדשת בתוך 24 שעות.',
+        rate_limited: 'בוצעו יותר מדי פעולות. המתן דקה ונסה שוב.',
+        invalid_character: 'בדוק את שם הדמות והבחירות.',
+        invalid_generation: 'כתוב תיאור תקין לסצנה.'
+    };
+    return messages[code] || 'הפעולה נכשלה. נסה שוב.';
+}
+
+async function starApi(path, options = {}) {
+    const response = await fetch(path, options);
+    let data;
+    try { data = await response.json(); } catch (_) { data = {}; }
+    if (!response.ok) throw new Error(data.error || 'provider_error');
+    return data;
+}
+
+async function checkStarProvider() {
+    try {
+        const data = await starApi('/api/ai-star/status');
+        starProviderConfigured = Boolean(data.configured);
+        starSetupNotice.classList.toggle('ready', starProviderConfigured);
+        starSetupNotice.classList.toggle('error', !starProviderConfigured);
+        starSetupText.textContent = starProviderConfigured
+            ? `מנוע התמונות מחובר · עד ${data.daily_demo_limit} פעולות הדגמה ביום`
+            : 'הסטודיו מוכן — יש להוסיף XAVIRA_API_KEY ולהפעיל AI_STAR_ENABLED ב-Render';
+        createStarBtn.disabled = !starProviderConfigured;
+    } catch (_) {
+        starSetupNotice.classList.add('error');
+        starSetupText.textContent = 'לא ניתן לבדוק כרגע את החיבור למנוע התמונות';
+        createStarBtn.disabled = true;
+    }
+}
+
+function openStarStudio() {
+    starOverlay.hidden = false;
+    document.body.classList.add('star-modal-open');
+    checkStarProvider();
+    setTimeout(() => starCloseBtn.focus(), 0);
+}
+
+function closeStarStudio() {
+    starOverlay.hidden = true;
+    document.body.classList.remove('star-modal-open');
+    starLaunchBtn.focus();
+}
+
+function renderStarCharacter(characterId, imageUrl) {
+    starActiveCharacter = { character_id: characterId, avatar_url: imageUrl };
+    localStorage.setItem('orenAiStarCharacter', JSON.stringify(starActiveCharacter));
+    starImage.src = imageUrl;
+    starEmpty.hidden = true;
+    starCreated.hidden = false;
+}
+
+async function pollStarGeneration(generationId, onCompleted) {
+    for (let attempt = 0; attempt < 75; attempt += 1) {
+        await new Promise(resolve => setTimeout(resolve, 1500));
+        const generation = await starApi(`/api/ai-star/generations/${encodeURIComponent(generationId)}`);
+        if (generation.status === 'completed' && generation.output_url) {
+            onCompleted(generation.output_url);
+            return;
+        }
+        if (['failed', 'cancelled', 'timed_out'].includes(generation.status)) {
+            throw new Error('provider_error');
+        }
+    }
+    throw new Error('provider_unavailable');
+}
+
+async function createStarCharacter(event) {
+    event.preventDefault();
+    if (!starProviderConfigured) {
+        showStarToast(starErrorMessage('provider_not_configured'));
+        return;
+    }
+    if (!document.getElementById('starConsent').checked) {
+        showStarToast(starErrorMessage('confirmation_required'));
+        return;
+    }
+
+    createStarBtn.disabled = true;
+    createStarBtn.textContent = 'יוצר את הדמות…';
+    try {
+        const payload = {
+            synthetic_adult_confirmed: true,
+            name: document.getElementById('starName').value.trim(),
+            model_id: document.getElementById('starModel').value,
+            traits: {
+                ageRange: document.getElementById('starAge').value,
+                ethnicity: document.getElementById('starEthnicity').value,
+                build: document.getElementById('starBuild').value,
+                hairLength: document.getElementById('starHairLength').value,
+                hairColor: document.getElementById('starHairColor').value,
+                breastSize: document.getElementById('starBreastSize').value
+            }
+        };
+        const character = await starApi('/api/ai-star/characters', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify(payload)
+        });
+        if (character.avatar_url) {
+            renderStarCharacter(character.character_id, character.avatar_url);
+        } else if (character.generation_id) {
+            await pollStarGeneration(character.generation_id, imageUrl => {
+                renderStarCharacter(character.character_id, imageUrl);
+            });
+        } else {
+            throw new Error('provider_error');
+        }
+        showStarToast('הדמות נוצרה בהצלחה', true);
+    } catch (error) {
+        showStarToast(starErrorMessage(error.message));
+    } finally {
+        createStarBtn.disabled = !starProviderConfigured;
+        createStarBtn.textContent = 'צור את הדמות';
+    }
+}
+
+async function generateStarImage() {
+    const prompt = starPrompt.value.trim();
+    if (!starActiveCharacter || !prompt) {
+        showStarToast('בחר דמות וכתוב תיאור לסצנה.');
+        return;
+    }
+    generateStarBtn.disabled = true;
+    generateStarBtn.textContent = 'יוצר תמונה…';
+    try {
+        const generation = await starApi('/api/ai-star/images', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+                character_id: starActiveCharacter.character_id,
+                prompt
+            })
+        });
+        if (generation.output_url) {
+            renderStarCharacter(starActiveCharacter.character_id, generation.output_url);
+        } else if (generation.generation_id) {
+            await pollStarGeneration(generation.generation_id, imageUrl => {
+                renderStarCharacter(starActiveCharacter.character_id, imageUrl);
+            });
+        } else {
+            throw new Error('provider_error');
+        }
+        showStarToast('התמונה החדשה מוכנה', true);
+    } catch (error) {
+        showStarToast(starErrorMessage(error.message));
+    } finally {
+        generateStarBtn.disabled = false;
+        generateStarBtn.textContent = 'צור תמונה חדשה';
+    }
+}
+
+function initStarStudio() {
+    if (!starLaunchBtn) return;
+    starLaunchBtn.addEventListener('click', openStarStudio);
+    starCloseBtn.addEventListener('click', closeStarStudio);
+    starOverlay.addEventListener('click', event => {
+        if (event.target === starOverlay) closeStarStudio();
+    });
+    document.addEventListener('keydown', event => {
+        if (event.key === 'Escape' && !starOverlay.hidden) closeStarStudio();
+    });
+    starCharacterForm.addEventListener('submit', createStarCharacter);
+    generateStarBtn.addEventListener('click', generateStarImage);
+    document.getElementById('starChips').addEventListener('click', event => {
+        const button = event.target.closest('button[data-prompt]');
+        if (button) starPrompt.value = button.dataset.prompt;
+    });
+
+    try {
+        const saved = JSON.parse(localStorage.getItem('orenAiStarCharacter'));
+        if (saved && saved.character_id && saved.avatar_url) {
+            renderStarCharacter(saved.character_id, saved.avatar_url);
+        }
+    } catch (_) {
+        localStorage.removeItem('orenAiStarCharacter');
+    }
+}
+
 // Event Listeners
 document.addEventListener('DOMContentLoaded', () => {
     // Initialize slideshow
@@ -561,6 +776,7 @@ document.addEventListener('DOMContentLoaded', () => {
     loadThemePreference();
 
     initImageInput();
+    initStarStudio();
 
     // Input events
     userInput.addEventListener('input', () => {

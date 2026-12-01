@@ -7,5 +7,11 @@ services:
     envVars:
       - key: GROQ_API_KEY
         sync: false
+      - key: XAVIRA_API_KEY
+        sync: false
+      - key: AI_STAR_ENABLED
+        value: "0"
+      - key: STAR_DAILY_LIMIT
+        value: "5"
       - key: PYTHON_VERSION
         value: 3.11.0
